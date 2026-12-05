@@ -55,15 +55,52 @@ func TestKimiForbiddenDiagnostics(t *testing.T) {
 	}
 }
 
+func TestKimiForbiddenEvidenceKeepsQuotaAndProviderBoundaries(t *testing.T) {
+	const trace = "0123456789abcdef0123456789abcdef"
+	headers := http.Header{"X-Trace-Id": {trace}, "Retry-After": {"75"}}
+	body := []byte(`{"error":{"message":"You've reached your weekly (7-day) usage limit. private-upstream-text"}}`)
+	legacy := newUpstreamStatusErr(403, headers, "application/json", body, "kimi")
+	if _, typed := failurecontract.As(legacy); typed || legacy.StatusCode() != 403 {
+		t.Fatalf("changed legacy quota policy: %+v", legacy)
+	}
+	compat := newOpenAICompatStatusErr(openAICompatProfile{Kind: "kimi"}, nil, "k3.1-pro", 403, headers, "application/json", body)
+	if f := failurecontract.Classify(compat); f.HTTPStatus != 429 || f.Kind != failurecontract.QuotaExceeded || f.Scope != failurecontract.ScopeCredential || f.RetryAfter == nil || *f.RetryAfter != 75*time.Second {
+		t.Fatalf("changed normalized quota policy: %+v", f)
+	}
+	for _, err := range []error{legacy, compat} {
+		d := failurecontract.KimiForbiddenDetailsOf(fmt.Errorf("wrapped: %w", err))
+		if d.Reason != "kimi_weekly_usage_limit" || d.RequestID != trace || !strings.Contains(err.Error(), "kimi_reason="+d.Reason) ||
+			!strings.Contains(err.Error(), "kimi_upstream_request_id="+trace) || strings.Contains(err.Error(), "private-upstream-text") {
+			t.Fatalf("incorrect quota evidence: %+v, %v", d, err)
+		}
+	}
+	for _, other := range []statusErr{
+		newUpstreamStatusErr(429, headers, "application/json", body, "kimi"),
+		newOpenAICompatStatusErr(openAICompatProfile{Kind: "deepseek"}, nil, "k3.1-pro", 403, headers, "application/json", body),
+	} {
+		if got := failurecontract.KimiForbiddenDetailsOf(other); got != (failurecontract.KimiForbiddenDetails{}) || strings.Contains(other.Error(), trace) {
+			t.Fatalf("unexpected Kimi evidence: %+v", got)
+		}
+	}
+	ambiguous := []byte(`{"error":{"type":"invalid_request_error","message":"You've reached your concurrent request limit."}}`)
+	badRequest := newUpstreamStatusErr(403, headers, "application/json", ambiguous, "kimi")
+	if d := failurecontract.KimiForbiddenDetailsOf(badRequest); d.Reason != "" || d.RequestID != trace || failurecontract.Classify(badRequest).Scope != failurecontract.ScopeRequest {
+		t.Fatalf("explicit request rejection misreported: %+v", d)
+	}
+}
+
 func TestKimiRejectionOnChatResponsesAndMessages(t *testing.T) {
 	for _, wire := range []string{"openai", "claude"} {
 		for _, source := range []string{"openai", "claude", "openai-response"} {
 			for _, stream := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/stream=%t", wire, source, stream), func(t *testing.T) {
 					calls := 0
+					status := http.StatusBadRequest
+					const trace = "ba9876543210fedcba9876543210fedc"
+					responseBody := `{"error":{"type":"invalid_request_error","message":"Invalid value for 'response_format': private-upstream-text"}}`
 					ctx := context.WithValue(context.Background(), "cliproxy.roundtripper", miniMaxReceiptRoundTripper(func(r *http.Request) (*http.Response, error) {
 						calls++
-						return &http.Response{StatusCode: 400, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"type":"invalid_request_error","message":"Invalid value for 'response_format': private-upstream-text"}}`))}, nil
+						return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}, "X-Trace-Id": {trace}}, Body: io.NopCloser(strings.NewReader(responseBody))}, nil
 					}))
 					body := []byte(`{"model":"kimi-k3","messages":[{"role":"user","content":"synthetic"}],"max_tokens":4096}`)
 					if source == "openai-response" {
@@ -76,25 +113,34 @@ func TestKimiRejectionOnChatResponsesAndMessages(t *testing.T) {
 					auth := &cliproxyauth.Auth{ID: "fixture", Provider: wire, Attributes: map[string]string{"base_url": base, "api_key": "synthetic", "compat_kind": "kimi"}}
 					req := cliproxyexecutor.Request{Model: "k3", Payload: body}
 					opts := cliproxyexecutor.Options{SourceFormat: sdktranslator.FromString(source), OriginalRequest: body, Stream: stream}
-					var err error
-					if wire == "openai" {
-						e := NewOpenAICompatExecutor("kimi-test", &config.Config{})
-						if stream {
-							_, err = e.ExecuteStream(ctx, auth, req, opts)
-						} else {
-							_, err = e.Execute(ctx, auth, req, opts)
-						}
-					} else {
-						e := NewClaudeExecutor(&config.Config{DisableClaudeCloakMode: true})
-						if stream {
-							_, err = e.ExecuteStream(ctx, auth, req, opts)
-						} else {
-							_, err = e.Execute(ctx, auth, req, opts)
-						}
+					var e cliproxyauth.ProviderExecutor = NewOpenAICompatExecutor("kimi-test", &config.Config{})
+					if wire == "claude" {
+						e = NewClaudeExecutor(&config.Config{DisableClaudeCloakMode: true})
 					}
+					call := func() error {
+						if stream {
+							_, err := e.ExecuteStream(ctx, auth, req, opts)
+							return err
+						}
+						_, err := e.Execute(ctx, auth, req, opts)
+						return err
+					}
+					err := call()
 					f := failurecontract.Classify(err)
 					if calls != 1 || f == nil || f.SemanticCode != "kimi_request_parameter_invalid" || f.ErrorDiagnostic.Param != "response_format" || f.Scope != failurecontract.ScopeRequest || f.Retryable || !strings.Contains(f.PublicMessage, "response_format") || strings.Contains(err.Error(), "private-upstream-text") {
 						t.Fatalf("missing or unsafe diagnostic: calls=%d err=%v failure=%+v", calls, err, f)
+					}
+					status = http.StatusForbidden
+					responseBody = `{"error":{"type":"permission_error","message":"We're unable to verify your membership benefits at this time. private-upstream-text"}}`
+					err = call()
+					f = failurecontract.Classify(err)
+					d := failurecontract.KimiForbiddenDetailsOf(err)
+					if calls != 2 || f == nil || f.HTTPStatus != 403 || f.SemanticCode != failurecontract.KimiPermissionUnverified ||
+						f.Scope != failurecontract.ScopeModel || f.UpstreamRequestID != trace || f.Retryable || f.OutputCommitted ||
+						d.Reason != "kimi_membership_verification_unavailable" || d.RequestID != trace ||
+						!strings.Contains(f.PublicMessage, "kimi_reason="+d.Reason) || !strings.Contains(err.Error(), "kimi_upstream_request_id="+trace) ||
+						strings.Contains(err.Error(), "private-upstream-text") {
+						t.Fatalf("missing evidence or changed routing: calls=%d diagnostic=%+v failure=%+v", calls, d, f)
 					}
 				})
 			}

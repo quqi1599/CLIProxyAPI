@@ -73,6 +73,8 @@ Coding Plan `k3` also requires `temperature=1`. Explicit temperature values are 
 
 Known Kimi request rejections now retain fixed reason codes and reviewed field names in failure metadata. Raw upstream prose, tool names, URLs, credentials and client content are not recorded. Unknown errors keep the existing sanitized diagnostics; these labels do not enable retries or credential rotation.
 
+For upstream HTTP 403, `auth_result` and `failure_metadata` report a recognized Kimi reason in `upstream_error_reason` and a validated provider identifier in `upstream_request_id` when available. The gateway error message labels them `kimi_reason` and `kimi_upstream_request_id`, so an operator can correlate each attempt with Kimi while retaining the gateway's own request ID. These fields describe the upstream evidence independently of the semantic code used for routing.
+
 For Claude Code's documented 1M mode, map `k3.1-pro[1m]` explicitly if using that client ID; see the [official Claude Code setup](https://www.kimi.com/code/docs/third-party-tools/claude-code.html). This does not grant 1M account permission. Start a new session when changing model families, and avoid changing effort repeatedly within a session.
 
 ## Credential scheduling and client identity

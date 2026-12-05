@@ -345,6 +345,7 @@ func failFromErrors(errs ...error) usage.Failure {
 		if err == nil {
 			continue
 		}
+		kimi := failurecontract.KimiForbiddenDetailsOf(err)
 		if _, ok := failurecontract.As(err); ok {
 			classified := failurecontract.Classify(err)
 			diagnostic := classified.ErrorDiagnostic.Normalized()
@@ -361,6 +362,7 @@ func failFromErrors(errs ...error) usage.Failure {
 				StreamPhase:                  string(classified.StreamPhase),
 				OutputCommitted:              classified.OutputCommitted,
 				UpstreamRequestID:            strings.TrimSpace(classified.UpstreamRequestID),
+				UpstreamErrorReason:          kimi.Reason,
 				RetryAfter:                   cloneFailureRetryAfter(classified.RetryAfter),
 				Body:                         strings.TrimSpace(err.Error()),
 				UpstreamErrorParam:           diagnostic.Param,
@@ -370,7 +372,10 @@ func failFromErrors(errs ...error) usage.Failure {
 			}
 		}
 		status, code := failureMetadataFromError(err)
-		return usage.Failure{StatusCode: status, OuterStatus: status, ErrorCode: code, SemanticCode: code, Body: strings.TrimSpace(err.Error())}
+		return usage.Failure{
+			StatusCode: status, OuterStatus: status, ErrorCode: code, SemanticCode: code, Body: strings.TrimSpace(err.Error()),
+			UpstreamErrorReason: kimi.Reason, UpstreamRequestID: kimi.RequestID,
+		}
 	}
 	return usage.Failure{}
 }

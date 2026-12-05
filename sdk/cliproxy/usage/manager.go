@@ -78,6 +78,7 @@ type Failure struct {
 	RetryAfter        *time.Duration
 	Body              string
 	// These fields contain controlled upstream diagnostics, never raw error prose.
+	UpstreamErrorReason          string
 	UpstreamErrorParam           string
 	UpstreamReportedMaxLength    *int64
 	UpstreamReportedActualLength *int64

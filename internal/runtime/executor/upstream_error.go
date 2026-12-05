@@ -27,13 +27,18 @@ var safeUpstreamErrorIdentifiers = map[string]struct{}{
 	"upstream_timeout": {}, "usage_limit_reached": {}, "websocket_connection_limit_reached": {},
 }
 
-func newUpstreamStatusErr(statusCode int, headers http.Header, contentType string, body []byte, providerKind ...string) statusErr {
+func newUpstreamStatusErr(statusCode int, headers http.Header, contentType string, body []byte, providerKind ...string) (result statusErr) {
+	if statusCode == http.StatusForbidden && len(providerKind) > 0 && providerKind[0] == "kimi" {
+		// Some request-scoped failures return early with a normalized 400.
+		// They still have an upstream 403 response to correlate.
+		defer func() { result = withKimiAccessDiagnostic(result, "kimi", body) }()
+	}
 	message, errorCode := safeUpstreamFailureMessage(contentType, body)
 	var clonedHeaders http.Header
 	if headers != nil {
 		clonedHeaders = headers.Clone()
 	}
-	result := statusErr{
+	result = statusErr{
 		code:               statusCode,
 		providerStatusCode: statusCode,
 		msg:                message,
@@ -76,14 +81,45 @@ func newUpstreamStatusErr(statusCode int, headers http.Header, contentType strin
 	}
 	if len(providerKind) > 0 {
 		result = withMiniMaxRejectionDiagnostic(result, providerKind[0], body)
-		result = withKimiAccessDiagnostic(result, providerKind[0], body)
 		return withKimiRejectionDiagnostic(result, providerKind[0], body)
 	}
 	return result
 }
 
 func withKimiAccessDiagnostic(result statusErr, kind string, body []byte) statusErr {
-	if kind != "kimi" || result.code != http.StatusForbidden || result.ProviderStatusCode() != http.StatusForbidden {
+	if kind != "kimi" || result.ProviderStatusCode() != http.StatusForbidden {
+		return result
+	}
+	details := failurecontract.ParseKimiForbiddenDetails(result.headers, upstreamJSONErrorBody(body))
+	result = classifyKimiAccessFailure(result, details.Reason, body)
+	if f := result.failure; f != nil && (f.Kind == failurecontract.InvalidRequest || f.Kind == failurecontract.ContentSafetyBlocked) {
+		details.Reason = ""
+	}
+	if details == (failurecontract.KimiForbiddenDetails{}) {
+		return result
+	}
+	result.kimiForbidden = details
+	var evidence strings.Builder
+	if details.Reason != "" {
+		evidence.WriteString("kimi_reason=" + details.Reason + " ")
+	}
+	if details.RequestID != "" {
+		evidence.WriteString("kimi_upstream_request_id=" + details.RequestID + " ")
+	}
+	result.msg = evidence.String() + result.msg
+	if f := result.failure; f != nil {
+		f.PublicMessage = result.msg
+		if details.RequestID != "" {
+			f.UpstreamRequestID = details.RequestID
+		}
+	}
+	return result
+}
+
+// Supplemental evidence must not change a previously classified failure or
+// alter which credentials a request is allowed to try.
+func classifyKimiAccessFailure(result statusErr, code string, body []byte) statusErr {
+	if result.code != http.StatusForbidden {
 		return result
 	}
 	if f := result.failure; f != nil && (f.Scope == failurecontract.ScopeRequest || f.Scope == failurecontract.ScopeProvider ||
@@ -100,7 +136,6 @@ func withKimiAccessDiagnostic(result statusErr, kind string, body []byte) status
 		return result
 	}
 
-	code := failurecontract.KimiAccessDiagnostic(upstreamJSONErrorBody(body))
 	scope, failureKind := failurecontract.ScopeModel, failurecontract.UpstreamProtocolError
 	switch code {
 	case failurecontract.KimiModelAccessDenied:

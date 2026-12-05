@@ -2590,6 +2590,11 @@ type statusErr struct {
 	retryAfter         *time.Duration
 	headers            http.Header
 	failure            *failurecontract.Failure
+	kimiForbidden      failurecontract.KimiForbiddenDetails
+}
+
+func (e statusErr) KimiForbiddenDetails() failurecontract.KimiForbiddenDetails {
+	return e.kimiForbidden
 }
 
 func (e statusErr) Error() string {

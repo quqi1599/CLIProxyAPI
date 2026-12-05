@@ -1,6 +1,8 @@
 package failure
 
 import (
+	"errors"
+	"net/http"
 	"regexp"
 	"strings"
 
@@ -22,11 +24,110 @@ const (
 
 var kimiModelAccessError = regexp.MustCompile(`^your current subscription does not have access to (k3(?:\.1-pro(?:-highspeed)?|-256k)?|kimi-for-coding(?:-highspeed)?)(?:\.(?:\s|$)|$)`)
 var kimiContextAccessError = regexp.MustCompile(`^your current plan supports only (k3|k3\.1-pro) up to 256k context(?:\.(?:\s|$)|$)`)
+var kimiRequestID = regexp.MustCompile(`^(?:req[_-])?(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12})$`)
+
+// KimiForbiddenDetails is reporting metadata, independent of the retry contract.
+type KimiForbiddenDetails struct {
+	Reason    string
+	RequestID string
+}
+
+var kimiForbiddenSentences = map[string]string{
+	"we're unable to verify your membership benefits at this time":                   "kimi_membership_verification_unavailable",
+	"you've reached your concurrent request limit":                                   "kimi_concurrent_request_limit",
+	"you've reached your 5-hour usage limit":                                         "kimi_5h_usage_limit",
+	"you've reached your weekly (7-day) usage limit":                                 "kimi_weekly_usage_limit",
+	"you've reached your monthly usage limit for this billing cycle":                 "kimi_monthly_usage_limit",
+	"your credit balance is insufficient":                                            "kimi_credit_balance_insufficient",
+	"your organization's extra usage balance has run out":                            "kimi_organization_extra_usage_exhausted",
+	"you've reached the extra usage limit set for your account by your organization": "kimi_account_extra_usage_limit",
+}
+
+// SafeKimiForbiddenReason limits SDK-provided diagnostic labels to reviewed values.
+func SafeKimiForbiddenReason(reason string) string {
+	switch reason {
+	case "", KimiModelAccessDenied, KimiServiceAccessDenied, KimiContextAccessDenied:
+		return reason
+	}
+	for _, known := range kimiForbiddenSentences {
+		if known == reason {
+			return reason
+		}
+	}
+	return ""
+}
+
+// SafeKimiRequestID accepts only reviewed upstream identifier formats.
+func SafeKimiRequestID(id string) string {
+	if kimiRequestID.MatchString(id) {
+		return id
+	}
+	return ""
+}
+
+// KimiForbiddenDetailsOf also works for legacy errors without a typed Failure.
+func KimiForbiddenDetailsOf(err error) KimiForbiddenDetails {
+	if err == nil {
+		return KimiForbiddenDetails{}
+	}
+	var source interface{ KimiForbiddenDetails() KimiForbiddenDetails }
+	if errors.As(err, &source) {
+		d := source.KimiForbiddenDetails()
+		d.Reason = SafeKimiForbiddenReason(d.Reason)
+		d.RequestID = SafeKimiRequestID(d.RequestID)
+		return d
+	}
+	return KimiForbiddenDetails{}
+}
+
+// ParseKimiForbiddenDetails prefers Kimi's response trace header over request
+// IDs returned by compatible endpoints. Never use a completion ID or error prose.
+func ParseKimiForbiddenDetails(headers http.Header, body []byte) KimiForbiddenDetails {
+	var details KimiForbiddenDetails
+	for _, name := range []string{"X-Trace-Id", "X-Msh-Request-Id", "Request-Id", "X-Request-Id"} {
+		if values := headers.Values(name); len(values) == 1 {
+			if id := SafeKimiRequestID(strings.Trim(values[0], " \t")); id != "" {
+				details.RequestID = id
+				break
+			}
+		}
+	}
+	if !unambiguousDiagnosticJSON(body) {
+		return details
+	}
+	root := gjson.ParseBytes(body)
+	envelope := kimiErrorEnvelope(root)
+	if !envelope.IsObject() || (!root.Get("error").IsObject() && !root.Get("body.error").IsObject() && envelope.Get("message").Type != gjson.String) {
+		return details
+	}
+	details.Reason = kimiAccessReason(envelope)
+	if details.RequestID != "" {
+		return details
+	}
+	ids := []gjson.Result{root.Get("request_id"), envelope.Get("request_id")}
+	if !root.Get("error").Exists() && root.Get("body.error").Exists() {
+		ids = append(ids, root.Get("body.request_id"))
+	}
+	for _, id := range ids {
+		if id.Type != gjson.String || !kimiRequestID.MatchString(id.Str) {
+			continue
+		}
+		if details.RequestID != "" && details.RequestID != id.Str {
+			details.RequestID = ""
+			return details
+		}
+		details.RequestID = id.Str
+	}
+	return details
+}
 
 // KimiAccessDiagnostic recognizes documented permission errors without
 // returning the provider's message or upgrade URL.
 func KimiAccessDiagnostic(body []byte) string {
-	root := kimiErrorObject(body)
+	return kimiAccessReason(kimiErrorObject(body))
+}
+
+func kimiAccessReason(root gjson.Result) string {
 	value := root.Get("message")
 	if value.Type != gjson.String || len(value.Str) > 4096 {
 		return ""
@@ -40,9 +141,12 @@ func KimiAccessDiagnostic(body []byte) string {
 		return KimiServiceAccessDenied
 	case kimiContextAccessError.MatchString(message):
 		return KimiContextAccessDenied
-	default:
-		return ""
 	}
+
+	// Only a complete documented first sentence supplies a new reason. An
+	// unrecognized permission response is not evidence of exhausted quota.
+	sentence, _, _ := strings.Cut(message, ".")
+	return kimiForbiddenSentences[sentence]
 }
 
 // KimiRejectionDiagnostic recognizes request-validation failures from a bounded,
@@ -98,7 +202,10 @@ func kimiErrorObject(body []byte) gjson.Result {
 	if !unambiguousDiagnosticJSON(body) {
 		return gjson.Result{}
 	}
-	root := gjson.ParseBytes(body)
+	return kimiErrorEnvelope(gjson.ParseBytes(body))
+}
+
+func kimiErrorEnvelope(root gjson.Result) gjson.Result {
 	if envelope := root.Get("error"); envelope.Exists() {
 		return envelope
 	}

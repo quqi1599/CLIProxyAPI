@@ -2,9 +2,63 @@ package failure
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 )
+
+func TestKimiForbiddenDetails(t *testing.T) {
+	const trace = "0123456789abcdef0123456789abcdef"
+	const requestID = "123e4567-e89b-12d3-a456-426614174000"
+	for _, tc := range []struct{ message, want string }{
+		{"We're unable to verify your membership benefits at this time.", "kimi_membership_verification_unavailable"},
+		{"You've reached your concurrent request limit.", "kimi_concurrent_request_limit"},
+		{"You've reached your 5-hour usage limit.", "kimi_5h_usage_limit"},
+		{"You've reached your weekly (7-day) usage limit.", "kimi_weekly_usage_limit"},
+		{"You've reached your monthly usage limit for this billing cycle.", "kimi_monthly_usage_limit"},
+		{"Your credit balance is insufficient.", "kimi_credit_balance_insufficient"},
+		{"Your organization's Extra Usage balance has run out.", "kimi_organization_extra_usage_exhausted"},
+		{"You've reached the Extra Usage limit set for your account by your organization.", "kimi_account_extra_usage_limit"},
+		{"Customer text quotes: You've reached your concurrent request limit.", ""},
+		{"You've reached your concurrent request limit for private-suffix.", ""},
+	} {
+		t.Run(tc.message, func(t *testing.T) {
+			body, err := json.Marshal(map[string]any{"error": map[string]string{"message": tc.message + " private-upstream-detail"}, "request_id": requestID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			headers := http.Header{"X-Trace-Id": {trace}, "X-Request-Id": {requestID}}
+			got := ParseKimiForbiddenDetails(headers, body)
+			if got.Reason != tc.want || got.RequestID != trace || SafeKimiForbiddenReason(tc.want) != tc.want {
+				t.Fatalf("unexpected diagnostic: %+v", got)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name, body, want string
+		headers          http.Header
+	}{
+		{"vendor trace on malformed response", "not JSON", trace, http.Header{"X-Trace-Id": {trace}}},
+		{"valid error body fallback", `{"body":{"error":{"request_id":"` + requestID + `"}}}`, requestID, nil},
+		{"ambiguous header uses valid independent body", `{"error":{},"request_id":"` + requestID + `"}`, requestID, http.Header{"X-Trace-Id": {trace, trace}}},
+		{"invalid header does not mask request id", "opaque", requestID, http.Header{"X-Trace-Id": {"sk-private-value"}, "Request-Id": {requestID}}},
+		{"unsafe header", "{}", "", http.Header{"X-Trace-Id": {trace + "\r\nsecret"}}},
+		{"ignore local id", `{"error":{},"request_id":"abcd1234"}`, "", nil},
+		{"ignore free-form text", `{"error":{"message":"private","request_id":"private-value"}}`, "", nil},
+		{"ignore completion id", `{"id":"` + trace + `","error":{"message":"refused"}}`, "", nil},
+		{"ignore request-shaped body", `{"messages":[],"request_id":"` + trace + `"}`, "", nil},
+		{"ignore unrelated nested error", `{"error":{"message":"refused"},"body":{"error":{"request_id":"` + trace + `"}}}`, "", nil},
+		{"conflicting request ids", `{"request_id":"` + trace + `","error":{"request_id":"` + requestID + `"}}`, "", nil},
+		{"reject duplicate body fields", `{"error":{"message":"refused"},"request_id":"` + trace + `","request_id":"` + requestID + `"}`, "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ParseKimiForbiddenDetails(tc.headers, []byte(tc.body))
+			if got.Reason != "" || got.RequestID != tc.want {
+				t.Fatalf("unexpected diagnostic: %+v", got)
+			}
+		})
+	}
+}
 
 func TestKimiRejectionDiagnostic(t *testing.T) {
 	for _, tc := range []struct{ message, code, param string }{

@@ -115,9 +115,6 @@ func (p *FailureMetadataLogger) HandleUsage(ctx context.Context, record coreusag
 		if record.Fail.OuterStatus > 0 {
 			fields["outer_status"] = record.Fail.OuterStatus
 		}
-		if upstreamRequestID := safeFailureMetadataString(record.Fail.UpstreamRequestID); upstreamRequestID != "" {
-			fields["upstream_request_id"] = upstreamRequestID
-		}
 		if record.Fail.RetryAfter != nil {
 			fields["retry_after_ms"] = record.Fail.RetryAfter.Milliseconds()
 		}
@@ -139,6 +136,16 @@ func (p *FailureMetadataLogger) HandleUsage(ctx context.Context, record coreusag
 		if diagnostic.LengthUnit != "" {
 			fields["upstream_length_unit"] = diagnostic.LengthUnit
 		}
+	}
+	if reason := failurecontract.SafeKimiForbiddenReason(record.Fail.UpstreamErrorReason); reason != "" {
+		fields["upstream_error_reason"] = reason
+	}
+	upstreamRequestID := safeFailureMetadataString(record.Fail.UpstreamRequestID)
+	if !record.Fail.Canonical {
+		upstreamRequestID = failurecontract.SafeKimiRequestID(record.Fail.UpstreamRequestID)
+	}
+	if upstreamRequestID != "" {
+		fields["upstream_request_id"] = upstreamRequestID
 	}
 	if status > 0 {
 		fields["upstream_status"] = status

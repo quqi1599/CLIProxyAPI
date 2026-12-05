@@ -13604,6 +13604,14 @@ func (m *Manager) logAuthResultMetric(ctx context.Context, auth *Auth, result Re
 		}
 		fields["retryable"] = result.Error.Retryable
 	}
+	if kimi := failurecontract.KimiForbiddenDetailsOf(result.Cause); kimi != (failurecontract.KimiForbiddenDetails{}) {
+		if kimi.Reason != "" {
+			fields["upstream_error_reason"] = kimi.Reason
+		}
+		if kimi.RequestID != "" {
+			fields["upstream_request_id"] = kimi.RequestID
+		}
+	}
 	if result.RetryAfter != nil {
 		fields["retry_after_ms"] = result.RetryAfter.Milliseconds()
 	}
