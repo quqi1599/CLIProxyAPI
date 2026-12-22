@@ -11,7 +11,7 @@ import (
 	"github.com/tidwall/sjson"
 )
 
-// KimiCodeNativeOpenAIAuth keeps K3.1 requests and K3 video Chat in their original protocol when
+// KimiCodeNativeOpenAIAuth keeps thinking-only requests and K3 video Chat in their original protocol when
 // an official Coding Plan API key was configured under claude-api-key. Both
 // protocol surfaces use the same key and host. Never derive an API key from
 // OAuth metadata or infer an OpenAI endpoint for a third-party gateway.
@@ -45,7 +45,7 @@ func KimiCodeNativeOpenAIAuth(auth *cliproxyauth.Auth, req cliproxyexecutor.Requ
 }
 
 // NormalizeKimiChatSampling runs after thinking and payload overrides. For
-// official K3.1 Chat, let the upstream choose its fixed sampling defaults.
+// official thinking-only Chat, let the upstream choose its fixed sampling defaults.
 // Invalid types and out-of-range values remain available to its validator.
 func NormalizeKimiChatSampling(body []byte, baseModel, baseURL string) ([]byte, error) {
 	switch strings.ToLower(baseModel) {
@@ -54,7 +54,7 @@ func NormalizeKimiChatSampling(body []byte, baseModel, baseURL string) ([]byte, 
 		case "low", "high", "max":
 			return sjson.DeleteBytes(body, "top_p")
 		}
-	case "k3.1-pro", "k3.1-pro[1m]", "k3.1-pro-highspeed", "k3.1-pro-highspeed[1m]":
+	case "k3.2-flash", "k3.2-flash[1m]", "k3.1-pro", "k3.1-pro[1m]", "k3.1-pro-highspeed", "k3.1-pro-highspeed[1m]":
 		endpoint, err := url.Parse(baseURL)
 		if err != nil || !IsKimiCodeEndpoint(endpoint) {
 			return body, nil

@@ -1,11 +1,12 @@
 # Kimi Code model compatibility
 
-Thinking compatibility checked against the [Kimi Code model documentation](https://www.kimi.com/code/docs/kimi-code/models.html) on 2026-11-17. Other model metadata was verified on 2026-10-24.
+Source: [Kimi Code model documentation](https://www.kimi.com/code/docs/kimi-code/models.html) and the official Coding Plan model list.
 
 Use the exact upstream IDs. Display names and invented aliases can silently select a different model at Kimi. Client-facing aliases must map explicitly to one of these IDs.
 
 | Upstream ID | Maximum context* | Proxy default effort | Thinking off |
 | --- | ---: | --- | --- |
+| `k3.2-flash` | 1,048,576 | `high` | Normalized to `low` |
 | `k3.1-pro` | 1,048,576 | `max` | Normalized to `low` |
 | `k3.1-pro-highspeed` | 1,048,576 | `max` | Normalized to `low` |
 | `k3` | 1,048,576 | `high` | Kimi routes to non-thinking K2.8 |
@@ -27,6 +28,8 @@ openai-compatibility:
     api-key-entries:
       - api-key: "YOUR_KIMI_CODE_KEY"
     models:
+      - name: "k3.2-flash"
+        alias: "kimi-k3.2-flash"
       - name: "k3.1-pro"
         alias: "k3.1-pro"
       - name: "k3.1-pro-highspeed"
@@ -37,13 +40,13 @@ The overseas base is `https://api.kimi.ai/coding/v1`. Incoming `/v1/responses` r
 
 For native Anthropic Messages, use a `claude-api-key` entry with `base-url: "https://api.kimi.com/coding"` and the same explicit model mappings. Keep credentials on the endpoint surface for which they were issued. The dedicated Kimi executor's existing Messages-to-Chat path remains a compatibility path; select `claude-api-key` to use native Messages.
 
-For K3.1 Pro / Pro Highspeed, a `claude-api-key` entry on either official HTTPS Coding Plan host also sends incoming Chat Completions and Responses requests through that host's matching native API. The selected API key, auth identity, proxy and configured headers are retained; only the request-local base path changes to `/coding/v1`. Incoming Messages remain on `/v1/messages`. This adaptation applies only to the exact `/coding` and `/coding/v1` bases, not third-party gateways, Moonshot's separate platform, OAuth-only credentials, unknown model IDs or `/responses/compact`.
+For K3.2 Flash, K3.1 Pro and Pro Highspeed, a `claude-api-key` entry on either official HTTPS Coding Plan host also sends incoming Chat Completions and Responses requests through that host's matching native API. The selected API key, auth identity, proxy and configured headers are retained; only the request-local base path changes to `/coding/v1`. Incoming Messages remain on `/v1/messages`. This adaptation applies only to the exact `/coding` and `/coding/v1` bases, not third-party gateways, Moonshot's separate platform, OAuth-only credentials, unknown model IDs or `/responses/compact`.
 
 K3.1 Chat requests preserve message-level dynamic tool definitions, 128-character tool names, schema strictness and numeric literals, `response_format`, `stop` and sampling controls other than the fixed Chat sampling settings below. The older shared tool repair and schema/name normalization are bypassed so invalid definitions reach Kimi's validator instead of silently becoming a different request. Kimi Messages routes default to no Anthropic system prompt or synthetic user ID; explicit per-credential cloaking settings retain their precedence. Native K3.1 Messages tool names are also passed through for upstream validation. Upstream usage is reported as returned; no fixed token deduction is applied.
 
 ## Video input in Chat Completions
 
-For `k3`, `k3.1-pro` and `k3.1-pro-highspeed` on the official Coding Plan, send a user message with a `video_url` content part. Put the MP4 in `video_url.url` as a `data:video/mp4;base64,...` URL or a public HTTPS link. K3 video requests using an official `claude-api-key` entry use native Chat Completions so the video survives forwarding. K3 text-only requests keep their configured protocol.
+For `k3.2-flash`, `k3`, `k3.1-pro` and `k3.1-pro-highspeed` on the official Coding Plan, send a user message with a `video_url` content part. Put the MP4 in `video_url.url` as a `data:video/mp4;base64,...` URL or a public HTTPS link. K3 video requests using an official `claude-api-key` entry use native Chat Completions so the video survives forwarding. K3 text-only requests keep their configured protocol.
 
 The proxy fetches up to four remote MP4s totaling 8 MiB per request. Each link and redirect must use public HTTPS on port 443. The media host receives a separate GET without the caller's credentials. If the connection closes with EOF before any HTTP response, the proxy retries that GET once. A failed download or invalid MP4 signature returns 400 before calling the model. Exceeding the file count or byte limit returns 413. Inline videos do not need a download. This adaptation applies to Chat Completions.
 
@@ -53,19 +56,19 @@ Chat uses `reasoning_effort`, Responses uses `reasoning.effort`, and Messages us
 
 Chat also accepts Kimi's `thinking.effort`, which takes precedence over root `reasoning_effort` when present and non-null. Explicit disabled-thinking switches and model suffixes retain their existing priority. Responses and Messages retain their own native effort precedence.
 
-For adjustable models, `ultra/max/xhigh` map to `max`, `high/medium` to `high`, and `low/minimum/light` to `low`. The proxy also accepts its existing `minimal` level as `low`. Unknown effort values return HTTP 400. K2.7 Code Highspeed rejects explicit effort adjustment. For K3.1 Pro and Pro Highspeed (including `[1m]` IDs), disabling thinking through an effort value, boolean toggle, zero budget, model suffix or Messages thinking object is normalized to `low`, the minimum supported effort. This is proxy compatibility behavior: Kimi itself still rejects disabled thinking. The proxy removes conflicting root-level off controls before sending the enabled effort in the target protocol, including after payload overrides. Valid explicit efforts and suffix priority are preserved. Older Coding Plan models retain their supported disabled-thinking behavior.
+For adjustable models, `ultra/max/xhigh` map to `max`, `high/medium` to `high`, and `low/minimum/light` to `low`. The proxy also accepts its existing `minimal` level as `low`. Unknown effort values return HTTP 400. K2.7 Code Highspeed rejects explicit effort adjustment. For K3.2 Flash, K3.1 Pro and Pro Highspeed (including `[1m]` IDs), disabling thinking through an effort value, boolean toggle, zero budget, model suffix or Messages thinking object is normalized to `low`, the minimum supported effort. This is proxy compatibility behavior: Kimi itself still rejects disabled thinking. The proxy removes conflicting root-level off controls before sending the enabled effort in the target protocol, including after payload overrides. Valid explicit efforts and suffix priority are preserved. Older Coding Plan models retain their supported disabled-thinking behavior.
 
 The proxy retains its existing default `max` for K3.1 when no thinking control is supplied; the current upstream default documented by Kimi is `high`. This compatibility fix does not change the proxy default.
 
 ## Forced tool selection
 
-Kimi rejects a named `tool_choice` while thinking is enabled. For K3.1 Pro and Pro Highspeed, the proxy preserves a named function constraint by sending only that function's root-level definition with `required` (Chat/Responses) or `any` (Messages). The requested thinking effort remains enabled, including on Messages routes that previously applied Anthropic's forced-tool thinking removal. With a nonempty tool list, existing `auto`, `none` and required/any controls retain their handling. When root tools are absent, null or empty and there are no dynamic definitions in history, orphan auto/none/required/any controls are removed so the request can produce text without calling tools. A named choice with no matching definition still returns a local 400.
+Kimi rejects a named `tool_choice` while thinking is enabled. For K3.2 Flash, K3.1 Pro and Pro Highspeed, the proxy preserves a named function constraint by sending only that function's root-level definition with `required` (Chat/Responses) or `any` (Messages). The requested thinking effort remains enabled, including on Messages routes that previously applied Anthropic's forced-tool thinking removal. With a nonempty tool list, existing `auto`, `none` and required/any controls retain their handling. When root tools are absent, null or empty and there are no dynamic definitions in history, orphan auto/none/required/any controls are removed so the request can produce text without calling tools. A named choice with no matching definition still returns a local 400.
 
 Missing or duplicate named definitions, unsupported tool types, and dynamic tool definitions in history return a request-scoped HTTP 400 before sending. The proxy does not broaden a named choice to other tools, rewrite historical tool calls or invent tool results. Payload overrides receive the same validation. See Kimi's [tool-choice guide](https://platform.kimi.com/docs/guide/use-tool-choice) and [Messages reference](https://platform.kimi.com/docs/api/messages); the exact field value of the November 17 customer rejection was not retained, so local synthetic coverage does not establish recovery of that production request.
 
 Only root-level thinking controls are normalized. Returned reasoning, encrypted reasoning items, tool history and schema numbers are retained. Legacy `kimi-k3` Moonshot behavior is unchanged; it is not the Coding Plan `k3` ID. Existing K2 sampling compatibility is retained.
 
-On official Coding Plan Chat Completions, K3.1 Pro and Pro Highspeed omit numeric `temperature` (0–2), `top_p` (0–1), and `presence_penalty` / `frequency_penalty` (−2 to 2) after request overrides. Kimi then uses its own sampling settings. Clients that depend on adjustable sampling should account for this behavior. Out-of-range values, invalid types, tools and response formats retain native validation. This also applies to Chat sent through the official Claude API key configuration. Native Responses retain their sampling fields.
+On official Coding Plan Chat Completions, K3.2 Flash, K3.1 Pro and Pro Highspeed omit numeric `temperature` (0–2), `top_p` (0–1), and `presence_penalty` / `frequency_penalty` (−2 to 2) after request overrides. Kimi then uses its own sampling settings. Clients that depend on adjustable sampling should account for this behavior. Out-of-range values, invalid types, tools and response formats retain native validation. This also applies to Chat sent through the official Claude API key configuration. Native Responses retain their sampling fields.
 
 For thinking Chat Completions on Coding Plan `k3` (including `k3[1m]`), the proxy drops the optional root `top_p` after payload overrides so the upstream uses its default. The requested effort stays in effect.
 

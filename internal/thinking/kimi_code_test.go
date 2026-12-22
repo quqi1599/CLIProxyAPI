@@ -44,7 +44,7 @@ func TestKimiCodeThinkingProtocols(t *testing.T) {
 }
 
 func TestKimiCodeThinkingValidation(t *testing.T) {
-	for _, model := range []string{"k3.1-pro", "k3.1-pro-highspeed", "k3.1-pro[1m]"} {
+	for _, model := range []string{"k3.2-flash", "k3.1-pro", "k3.1-pro-highspeed", "k3.1-pro[1m]"} {
 		for _, control := range []string{`"reasoning_effort":"typo"`, `"reasoning_effort":"auto"`, `"reasoning_effort":123`} {
 			t.Run(model+control, func(t *testing.T) {
 				body := []byte("{" + control + "}")
@@ -60,6 +60,10 @@ func TestKimiCodeThinkingValidation(t *testing.T) {
 		model, body, path, want string
 		bad                     bool
 	}{
+		{"k3.2-flash", `{}`, "reasoning_effort", "high", false},
+		{"k3.2-flash[1m]", `{"reasoning":{"effort":null}}`, "reasoning.effort", "high", false},
+		{"k3.2-flash", `{"thinking":{"type":"disabled"}}`, "reasoning_effort", "low", false},
+		{"k3.2-flash(xhigh)", `{"enable_thinking":false}`, "reasoning_effort", "max", false},
 		{"k3.1-pro", `{}`, "reasoning_effort", "max", false},
 		{"k3.1-pro-highspeed", `{"reasoning":{"effort":null}}`, "reasoning.effort", "max", false},
 		{"k3", `{}`, "reasoning_effort", "high", false},

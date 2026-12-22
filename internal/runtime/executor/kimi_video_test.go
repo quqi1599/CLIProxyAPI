@@ -17,7 +17,7 @@ import (
 func TestKimiVideoChatExecutorWire(t *testing.T) {
 	const video = "data:video/mp4;base64,AAAAIGZ0eXBtcDQy"
 	body := []byte(`{"messages":[{"role":"user","content":[{"type":"video_url","video_url":{"url":"` + video + `"}},{"type":"text","text":"inspect the clip"}]}]}`)
-	for _, model := range []string{"k3", "k3.1-pro"} {
+	for _, model := range []string{"k3", "k3.1-pro", "k3.2-flash"} {
 		for _, kind := range []string{"compat", "dedicated", "claude"} {
 			for _, stream := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/stream=%v", model, kind, stream), func(t *testing.T) {

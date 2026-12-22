@@ -22,8 +22,8 @@ const (
 	KimiPermissionUnverified = "kimi_permission_unverified"
 )
 
-var kimiModelAccessError = regexp.MustCompile(`^your current subscription does not have access to (k3(?:\.1-pro(?:-highspeed)?|-256k)?|kimi-for-coding(?:-highspeed)?)(?:\.(?:\s|$)|$)`)
-var kimiContextAccessError = regexp.MustCompile(`^your current plan supports only (k3|k3\.1-pro) up to 256k context(?:\.(?:\s|$)|$)`)
+var kimiModelAccessError = regexp.MustCompile(`^your current subscription does not have access to (k3(?:\.2-flash|\.1-pro(?:-highspeed)?|-256k)?|kimi-for-coding(?:-highspeed)?)(?:\.(?:\s|$)|$)`)
+var kimiContextAccessError = regexp.MustCompile(`^your current plan supports only (k3|k3\.1-pro|k3\.2-flash) up to 256k context(?:\.(?:\s|$)|$)`)
 var kimiRequestID = regexp.MustCompile(`^(?:req[_-])?(?:[0-9A-Fa-f]{32}|[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12})$`)
 
 // KimiForbiddenDetails is reporting metadata, independent of the retry contract.
@@ -186,6 +186,8 @@ func KimiRejectionDiagnostic(body []byte) (code, param, message string) {
 		return "kimi_duplicate_tool_name", "tools[].function.name", "Kimi rejected duplicate function names; use unique tool names"
 	case strings.HasPrefix(text, "your model id does not exist,"):
 		return "kimi_model_id_invalid", "model", "Kimi rejected the upstream model ID; check the model mapping"
+	case strings.HasPrefix(text, "k3.2 flash does not support disabled thinking mode."):
+		return "kimi_thinking_required", "thinking", "Kimi K3.2 Flash requires thinking; keep thinking enabled"
 	case strings.HasPrefix(text, "k3.1 pro does not support disabled thinking mode."):
 		return "kimi_thinking_required", "thinking", "Kimi K3.1 requires thinking; keep thinking enabled"
 	case strings.HasPrefix(text, "invalid request: unsupported image url:"):

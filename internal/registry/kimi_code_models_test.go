@@ -3,7 +3,7 @@ package registry
 import "testing"
 
 func TestKimiCodeCatalog(t *testing.T) {
-	for _, id := range []string{"k3.1-pro", "k3.1-pro-highspeed", "k3", "k3-256k", "kimi-for-coding", "kimi-for-coding-highspeed"} {
+	for _, id := range []string{"k3.2-flash", "k3.1-pro", "k3.1-pro-highspeed", "k3", "k3-256k", "kimi-for-coding", "kimi-for-coding-highspeed"} {
 		want := 1048576
 		if id == "k3-256k" || id == "kimi-for-coding-highspeed" {
 			want = 262144
@@ -28,7 +28,7 @@ func TestKimiCodeCatalog(t *testing.T) {
 	}
 	stale := []*ModelInfo{{ID: "k3.1-pro", ContextLength: 1}, {ID: "custom-model"}}
 	updated := withKimiCodeBuiltins(stale)
-	if len(updated) != 7 {
+	if len(updated) != 8 {
 		t.Fatalf("builtins not restored: %+v", updated)
 	}
 	for _, info := range updated {

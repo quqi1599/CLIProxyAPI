@@ -11,6 +11,9 @@ func TestKimiForbiddenDetails(t *testing.T) {
 	const trace = "0123456789abcdef0123456789abcdef"
 	const requestID = "123e4567-e89b-12d3-a456-426614174000"
 	for _, tc := range []struct{ message, want string }{
+		{"Your current subscription does not have access to k3.2-flash.", KimiModelAccessDenied},
+		{"Your current plan supports only K3.2-Flash up to 256K context.", KimiContextAccessDenied},
+		{"Your current subscription does not have access to k3.2-flash-other.", ""},
 		{"We're unable to verify your membership benefits at this time.", "kimi_membership_verification_unavailable"},
 		{"You've reached your concurrent request limit.", "kimi_concurrent_request_limit"},
 		{"You've reached your 5-hour usage limit.", "kimi_5h_usage_limit"},
@@ -67,6 +70,7 @@ func TestKimiRejectionDiagnostic(t *testing.T) {
 		{"thinking is enabled but reasoning_content is missing in assistant tool call message at index 2", "kimi_thinking_history_missing", "messages[].reasoning_content"},
 		{"function name private-customer-tool is duplicated", "kimi_duplicate_tool_name", "tools[].function.name"},
 		{"Your model id does not exist, recognized as private-customer-model", "kimi_model_id_invalid", "model"},
+		{"K3.2 Flash does not support disabled thinking mode. private-customer", "kimi_thinking_required", "thinking"},
 		{"K3.1 Pro does not support disabled thinking mode. private-customer", "kimi_thinking_required", "thinking"},
 		{"Invalid request: unsupported image url: https://private-customer.invalid/secret", "kimi_image_url_unsupported", "messages[].content[].image_url"},
 		{"temperature must be 1; private-customer", "kimi_request_parameter_invalid", "temperature"},

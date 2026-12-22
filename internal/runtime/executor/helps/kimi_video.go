@@ -51,7 +51,7 @@ func IsKimiVideoBase(base string) bool {
 
 func KimiVideoModel(model string) bool {
 	switch strings.TrimSuffix(strings.ToLower(thinking.ParseSuffix(model).ModelName), "[1m]") {
-	case "k3", "k3.1-pro", "k3.1-pro-highspeed":
+	case "k3", "k3.2-flash", "k3.1-pro", "k3.1-pro-highspeed":
 		return true
 	}
 	return false

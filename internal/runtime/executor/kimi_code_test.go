@@ -93,7 +93,7 @@ func TestKimiCodeNativeResponsesWire(t *testing.T) {
 
 func TestKimiCodeChatWire(t *testing.T) {
 	for _, dedicated := range []bool{false, true} {
-		for _, model := range []string{"k3.1-pro", "k3.1-pro-highspeed", "k3", "k3-256k", "kimi-for-coding", "kimi-for-coding-highspeed"} {
+		for _, model := range []string{"k3.2-flash", "k3.1-pro", "k3.1-pro-highspeed", "k3", "k3-256k", "kimi-for-coding", "kimi-for-coding-highspeed"} {
 			t.Run(fmt.Sprintf("%s/dedicated=%t", model, dedicated), func(t *testing.T) {
 				var gotBody []byte
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -179,6 +179,14 @@ func TestKimiCodeRejectsBeforeUpstream(t *testing.T) {
 }
 
 func TestKimiCodeDisabledThinkingWire(t *testing.T) {
+	for _, model := range []string{"k3.1-pro", "k3.2-flash"} {
+		t.Run(model, func(t *testing.T) {
+			checkKimiDisabledThinkingWire(t, model)
+		})
+	}
+}
+
+func checkKimiDisabledThinkingWire(t *testing.T, model string) {
 	for _, kind := range []string{"compat-chat", "compat-responses", "dedicated-chat", "dedicated-responses", "claude"} {
 		for _, stream := range []bool{false, true} {
 			for _, override := range []bool{false, true} {
@@ -196,7 +204,7 @@ func TestKimiCodeDisabledThinkingWire(t *testing.T) {
 						if errRead != nil {
 							t.Error(errRead)
 						}
-						if !strings.HasSuffix(r.URL.Path, endpoint) || gjson.GetBytes(wire, effortPath).String() != "low" {
+						if gjson.GetBytes(wire, "model").String() != model || !strings.HasSuffix(r.URL.Path, endpoint) || gjson.GetBytes(wire, effortPath).String() != "low" {
 							t.Errorf("unexpected upstream request: path=%s body=%s", r.URL.Path, wire)
 						}
 						if gjson.GetBytes(wire, "enable_thinking").Exists() || gjson.GetBytes(wire, "thinking.budget_tokens").Exists() || gjson.GetBytes(wire, "thinking.type").String() == "disabled" {
@@ -208,7 +216,7 @@ func TestKimiCodeDisabledThinkingWire(t *testing.T) {
 							case "openai-response":
 								_, _ = io.WriteString(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp-kimi\",\"object\":\"response\",\"status\":\"completed\",\"output\":[]}}\n\n")
 							case "claude":
-								_, _ = io.WriteString(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg-kimi\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"k3.1-pro\",\"content\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+								_, _ = io.WriteString(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg-kimi\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\""+model+"\",\"content\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
 							default:
 								_, _ = io.WriteString(w, "data: {\"id\":\"chatcmpl-kimi\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 							}
@@ -229,7 +237,7 @@ func TestKimiCodeDisabledThinkingWire(t *testing.T) {
 					control := `,"enable_thinking":false,"thinking":{"type":"disabled","budget_tokens":0},"reasoning_effort":"none"`
 					if override {
 						control = ""
-						cfg.Payload.Override = []config.PayloadRule{{Models: []config.PayloadModelRule{{Name: "k3.1-pro"}}, Params: map[string]any{effortPath: "disabled"}}}
+						cfg.Payload.Override = []config.PayloadRule{{Models: []config.PayloadModelRule{{Name: model}}, Params: map[string]any{effortPath: "disabled"}}}
 					}
 					var executor kimiCodeTestExecutor = NewOpenAICompatExecutor("kimi", cfg)
 					if strings.HasPrefix(kind, "dedicated") {
@@ -238,7 +246,7 @@ func TestKimiCodeDisabledThinkingWire(t *testing.T) {
 						executor = NewClaudeExecutor(cfg)
 					}
 					auth := &cliproxyauth.Auth{Provider: "kimi", Attributes: map[string]string{"base_url": server.URL + "/coding/v1", "api_key": "test", "compat_kind": "kimi"}}
-					req := cliproxyexecutor.Request{Model: "k3.1-pro", Payload: []byte(`{"model":"k3.1-pro","messages":[{"role":"user","content":"hello"}],"input":"hello"` + control + `}`)}
+					req := cliproxyexecutor.Request{Model: model, Payload: []byte(`{"model":"` + model + `","messages":[{"role":"user","content":"hello"}],"input":"hello"` + control + `}`)}
 					opts := cliproxyexecutor.Options{SourceFormat: sdktranslator.FromString(format)}
 					if stream {
 						result, err := executor.ExecuteStream(context.Background(), auth, req, opts)

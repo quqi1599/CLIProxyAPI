@@ -43,7 +43,7 @@ func applyKimiCodeThinking(body []byte, suffix SuffixResult, fromFormat, toForma
 		}
 	}
 	if config.Mode == ModeNone && !info.Thinking.ZeroAllowed {
-		// K3.1 cannot disable thinking. Adapt generic client off switches to its
+		// Thinking-only models cannot disable thinking. Adapt generic client off switches to its
 		// lowest supported effort before validation and protocol translation.
 		config = ThinkingConfig{Mode: ModeLevel, Level: LevelLow}
 	}
@@ -57,7 +57,8 @@ func applyKimiCodeThinking(body []byte, suffix SuffixResult, fromFormat, toForma
 		}
 	} else if !hasThinkingConfig(config) || config.Mode == ModeAuto {
 		level := LevelMax
-		if strings.TrimSuffix(info.ID, "[1m]") == "k3" || info.ID == "k3-256k" {
+		switch strings.TrimSuffix(info.ID, "[1m]") {
+		case "k3", "k3-256k", "k3.2-flash":
 			level = LevelHigh
 		}
 		config = ThinkingConfig{Mode: ModeLevel, Level: level}

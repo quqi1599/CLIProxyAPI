@@ -13,7 +13,7 @@ func TestKimiCodeNamedToolChoicePreservesConstraint(t *testing.T) {
 		{"openai-response", `[{"type":"function","name":"lookup","parameters":{"const":9007199254740993}},{"type":"function","name":"delete"}]`, `{"type":"function","name":"lookup"}`, "tool_choice", "required"},
 		{"claude", `[{"name":"lookup","input_schema":{"const":9007199254740993}},{"name":"delete"}]`, `{"type":"tool","name":"lookup","disable_parallel_tool_use":true}`, "tool_choice.type", "any"},
 	} {
-		for _, model := range []string{"k3.1-pro", "k3.1-pro-highspeed", "k3.1-pro[1m]", "k3.1-pro-highspeed[1m]"} {
+		for _, model := range []string{"k3.2-flash", "k3.1-pro", "k3.1-pro-highspeed", "k3.1-pro[1m]", "k3.1-pro-highspeed[1m]"} {
 			t.Run(tc.format+"/"+model, func(t *testing.T) {
 				body := []byte(`{"tools":` + tc.tools + `,"tool_choice":` + tc.choice + `,"messages":[{"role":"assistant","reasoning_content":"original","tool_calls":[{"id":"old","function":{"name":"delete","arguments":"{}"}}]}],"input":[{"type":"reasoning","encrypted_content":"opaque"}],"reasoning":{"effort":"high"}}`)
 				out, err := NormalizeKimiCodeToolChoice(body, model, tc.format)

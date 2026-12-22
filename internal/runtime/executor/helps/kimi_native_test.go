@@ -13,6 +13,8 @@ func TestKimiNativeAuthEndpointAndCredentialBoundary(t *testing.T) {
 		base, model, key, source, alt string
 		want                          bool
 	}{
+		{"https://api.kimi.com/coding", "k3.2-flash", "key", "openai", "", true},
+		{"https://api.kimi.ai/coding/v1", "k3.2-flash(high)", "key", "openai-response", "", true},
 		{"https://api.kimi.com/coding", "k3.1-pro", "key", "openai", "", true},
 		{"https://api.kimi.ai/coding/v1/", "k3.1-pro-highspeed[1m](low)", "key", "openai-response", "", true},
 		{"https://gateway.test/coding", "k3.1-pro", "key", "openai", "", false},
@@ -52,6 +54,8 @@ func TestNormalizeKimiChatSamplingBoundaries(t *testing.T) {
 	const raw = `{"temperature":0,"top_p":1,"presence_penalty":-0.5,"frequency_penalty":0.5,"reasoning_effort":"high","n":2,"messages":[{"role":"user","content":"temperature top_p"}],"tools":[{"const":9007199254740993}]}`
 	const adapted = `{"reasoning_effort":"high","n":2,"messages":[{"role":"user","content":"temperature top_p"}],"tools":[{"const":9007199254740993}]}`
 	for _, tc := range []struct{ model, base, input, want string }{
+		{"k3.2-flash", official, raw, adapted},
+		{"k3.2-flash", "https://other.invalid/coding/v1", raw, raw},
 		{"k3.1-pro[1m]", official, raw, adapted},
 		{"k3.1-pro-highspeed", official, raw, adapted},
 		{"k3.1-pro", "https://other.invalid/coding/v1", raw, raw},

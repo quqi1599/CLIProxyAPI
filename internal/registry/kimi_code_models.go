@@ -12,6 +12,9 @@ func KimiCodeModelInfo(model string) *ModelInfo {
 		ContextLength: 1048576, SupportedInputModalities: []string{"text", "image", "video"},
 		Thinking: &ThinkingSupport{Levels: []string{"low", "high", "max"}, DynamicAllowed: true, ZeroAllowed: true}}
 	switch base {
+	case "k3.2-flash":
+		info.DisplayName = "Kimi K3.2 Flash"
+		info.Thinking.ZeroAllowed = false
 	case "k3.1-pro":
 		info.DisplayName = "Kimi K3.1 Pro"
 		info.Thinking.ZeroAllowed = false
@@ -40,7 +43,7 @@ func KimiCodeModelInfo(model string) *ModelInfo {
 }
 
 func withKimiCodeBuiltins(models []*ModelInfo) []*ModelInfo {
-	for _, id := range []string{"k3.1-pro", "k3.1-pro-highspeed", "k3", "k3-256k", "kimi-for-coding", "kimi-for-coding-highspeed"} {
+	for _, id := range []string{"k3.2-flash", "k3.1-pro", "k3.1-pro-highspeed", "k3", "k3-256k", "kimi-for-coding", "kimi-for-coding-highspeed"} {
 		models = upsertModelInfos(models, KimiCodeModelInfo(id))
 	}
 	return models
