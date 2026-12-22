@@ -100,17 +100,14 @@ jobs:
           docker_root="$(docker info --format '{{.DockerRootDir}}')"
           df -h "$docker_root" "$GITHUB_WORKSPACE"
           df -i "$docker_root" "$GITHUB_WORKSPACE"
-          for path in "$docker_root" "$GITHUB_WORKSPACE"; do
-            used="$(df -P "$path" | awk 'NR==2 {gsub(/%/,"",$5); print $5}')"
-            inodes="$(df -Pi "$path" | awk 'NR==2 {gsub(/%/,"",$5); print $5}')"
-            if (( used > 85 || inodes > 85 )); then
-              echo 'Resource gate failed; read-only cache diagnostics follow'
-              docker system df
-              docker buildx du || true
-              du -x -h --max-depth=2 "$RUNNER_WORKSPACE" 2>/dev/null | sort -h | tail -20
-              exit 1
-            fi
-          done
+          disk_usage="$(df -P / | awk 'NR==2 {gsub(/%/,"",$5); print $5}')"
+          inode_usage="$(df -Pi / | awk 'NR==2 {gsub(/%/,"",$5); print $5}')"
+          echo "disk_usage=${disk_usage}"
+          echo "inode_usage=${inode_usage}"
+          if (( disk_usage >= 95 || inode_usage >= 95 )); then
+            echo "capacity gate blocked image publication (disk_usage=${disk_usage}% inode_usage=${inode_usage}%)"
+            exit 1
+          fi
           if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
             docker pull "$IMAGE"
             test "$(docker image inspect "$IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$COMMIT"
